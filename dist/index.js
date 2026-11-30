@@ -1,4 +1,4 @@
-// Safelight Watermark Extension v1.3.0
+// Safelight Watermark Extension v1.3.1
 // Text or PNG watermark stored on the photo.
 // Develop edits watermark 1 and any extra overlays on the open photo.
 // Library applies watermark 1 to the selected photos.
@@ -623,7 +623,22 @@ export function activate(api) {
     return ce("div", { style: { ...rowStyle, minHeight: 28 } },
       ce("span", { style: labelStyle }, label),
       ce("div", { style: { display: "flex", gap: 6, alignItems: "center" } },
-        ce("input", {
+        ui.ColourField ? (() => {
+          const rgb = hexToRgb01(value);
+          const [h, s, l] = rgbToHsl(rgb);
+          return ce(ui.ColourField, {
+            hue: h * 360, saturation: s * 100, lightness: l * 100,
+            onChange: (hsl) => {
+              const nr = hslToRgb(
+                (hsl.hue ?? h * 360) / 360,
+                (hsl.saturation ?? s * 100) / 100,
+                (hsl.lightness ?? l * 100) / 100,
+              );
+              onChange(rgb01ToHex(nr));
+            },
+            onCommit: () => onCommit?.(),
+          });
+        })() : ce("input", {
           type: "color", value: value || "#ffffff", style: swatch, "aria-label": label,
           onChange: e => onChange(e.target.value),
           onBlur: () => onCommit?.(),
@@ -639,6 +654,47 @@ export function activate(api) {
   function rgbToHex(rgb) {
     const n = v => Math.round(Math.min(1, Math.max(0, Number(v) || 0)) * 255).toString(16).padStart(2, "0");
     return `#${n(rgb[0])}${n(rgb[1])}${n(rgb[2])}`;
+  }
+
+  function hexToRgb01(hex) {
+    const h = (hex || "").replace(/^#/, "");
+    const n = h.length === 3
+      ? [parseInt(h[0]+h[0],16)/255, parseInt(h[1]+h[1],16)/255, parseInt(h[2]+h[2],16)/255]
+      : [parseInt(h.slice(0,2),16)/255, parseInt(h.slice(2,4),16)/255, parseInt(h.slice(4,6),16)/255];
+    return n.map(v => Number.isFinite(v) ? v : 0);
+  }
+
+  function rgb01ToHex(rgb) {
+    return rgbToHex(rgb);
+  }
+
+  function rgbToHsl(rgb) {
+    const [r, g, b] = rgb;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    const l = (max + min) / 2;
+    if (max === min) return [0, 0, l];
+    const d = max - min;
+    const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    let h;
+    if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+    else if (max === g) h = ((b - r) / d + 2) / 6;
+    else h = ((r - g) / d + 4) / 6;
+    return [h, s, l];
+  }
+
+  function hslToRgb(h, s, l) {
+    if (s === 0) return [l, l, l];
+    const hue2rgb = (p, q, t) => {
+      if (t < 0) t += 1;
+      if (t > 1) t -= 1;
+      if (t < 1/6) return p + (q - p) * 6 * t;
+      if (t < 1/2) return q;
+      if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
+      return p;
+    };
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    return [hue2rgb(p, q, h + 1/3), hue2rgb(p, q, h), hue2rgb(p, q, h - 1/3)];
   }
 
   let commitTimer = null;
@@ -722,6 +778,13 @@ export function activate(api) {
   const catalogApi = api.catalog || {};
   const useCatalogStore = stores?.useCatalogStore;
   const useUIStore = stores?.useUIStore;
+  const useModuleId = (() => {
+    if (api.navigation && typeof api.navigation.useCurrent === "function") {
+      return () => api.navigation.useCurrent() || "develop";
+    }
+    if (useUIStore) return () => useUIStore(s => s.activeModule) || "develop";
+    return () => "develop";
+  })();
   const createStore = stores?.create;
   const useMarkMap = typeof createStore === "function" ? createStore(() => ({ map: {} })) : null;
 
@@ -852,7 +915,7 @@ export function activate(api) {
   }
 
   function WatermarkPanel() {
-    const module = useUIStore ? useUIStore(s => s.activeModule) : "develop";
+    const module = useModuleId();
     if (module === "library") return ce(LibraryPanel);
     return ce(DevelopWatermark);
   }
@@ -1793,6 +1856,9 @@ export function activate(api) {
   const MAIN_PANEL = "safelight-watermark.panel";
 
   function inDevelop() {
+    if (api.navigation && typeof api.navigation.current === "function") {
+      return (api.navigation.current() || "develop") === "develop";
+    }
     const ui = stores?.useUIStore?.getState?.();
     return !ui || ui.activeModule === "develop";
   }
@@ -1873,7 +1939,7 @@ export function activate(api) {
         id: panelId(id),
         title: `Watermark ${id}`,
         component: function WatermarkInstance() { return ce(InstancePanel, { instanceId: id }); },
-        defaultLocation: "right",
+        modules: ["develop"],
         defaultDock: { module: "develop", direction: "right", order: 210 + index },
         order: 210 + index,
         headerAccessory: instanceHeaderDot(id),
@@ -2060,7 +2126,7 @@ export function activate(api) {
   }
 
   function ActiveDot() {
-    const module = useUIStore ? useUIStore(s => s.activeModule) : "develop";
+    const module = useModuleId();
     const selected = useCatalogStore ? useCatalogStore(s => s.selectedIds) : null;
     const map = useMarkMap ? useMarkMap(s => s.map) : null;
     const bag = stores.useDevelopStore(s => s.paramBag);
@@ -2094,7 +2160,8 @@ export function activate(api) {
     id: "safelight-watermark.panel",
     title: "Watermark",
     component: WatermarkPanel,
-    defaultLocation: "right",
+    modules: ["develop", "library"],
+    defaultDock: { module: "develop", direction: "right", order: 200 },
     headerAccessory: ActiveDot,
     ownsBag: [PRIMARY_KEY],
     onReset: () => {

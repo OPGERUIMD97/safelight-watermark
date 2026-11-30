@@ -2,7 +2,7 @@
 
 A text or transparent PNG watermark for [Safelight](https://github.com/anthonyreimche/SafeLight). The mark is stored on the photo. Develop draws it on the open photo. The library thumbnail draws it on top of the cell. Export burns in the marks saved on that photo.
 
-- **Version:** 1.3.0
+- **Version:** 1.3.1
 - **Requires:** Safelight 3.2.6 or newer
 - **Author:** OPGERUIMD97
 - **Entry point:** `dist/index.js`
@@ -64,6 +64,12 @@ The Library Export panel has no Watermark section. Export still burns in the mar
 - Templates live in this Safelight profile (`safelight-watermark-templates`). The default template is `safelight-watermark-default-id`.
 
 ## Changelog
+
+### 1.3.1
+
+- Panels declare `modules` instead of `defaultLocation`. Main panel visible in Develop and Library; instance panels visible in Develop only.
+- Module detection prefers `api.navigation` when available, with `useUIStore` as fallback.
+- Colour picker uses `api.ui.ColourField` (hex↔HSL conversion) when available, with the native `<input type="color">` as fallback.
 
 ### 1.3.0
 
