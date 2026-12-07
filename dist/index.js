@@ -610,6 +610,24 @@ export function activate(api) {
         },
       });
     };
+    if (ui.ColourField) {
+      const rgb = hexToRgb01(value);
+      const [h, s, l] = rgbToHsl(rgb);
+      const name = label || "Color";
+      return ce(ui.ColourField, {
+        label: name,
+        hue: h * 360, saturation: s * 100, lightness: l * 100,
+        onChange: (hsl) => {
+          const nr = hslToRgb(
+            (hsl.hue ?? h * 360) / 360,
+            (hsl.saturation ?? s * 100) / 100,
+            (hsl.lightness ?? l * 100) / 100,
+          );
+          onChange(rgb01ToHex(nr));
+        },
+        onCommit: () => onCommit?.(),
+      });
+    }
     const swatch = {
       width: 44, height: 22, padding: 0, border: "1px solid var(--color-border)",
       borderRadius: 4, background: "none", cursor: "pointer",
@@ -623,22 +641,7 @@ export function activate(api) {
     return ce("div", { style: { ...rowStyle, minHeight: 28 } },
       ce("span", { style: labelStyle }, label),
       ce("div", { style: { display: "flex", gap: 6, alignItems: "center" } },
-        ui.ColourField ? (() => {
-          const rgb = hexToRgb01(value);
-          const [h, s, l] = rgbToHsl(rgb);
-          return ce(ui.ColourField, {
-            hue: h * 360, saturation: s * 100, lightness: l * 100,
-            onChange: (hsl) => {
-              const nr = hslToRgb(
-                (hsl.hue ?? h * 360) / 360,
-                (hsl.saturation ?? s * 100) / 100,
-                (hsl.lightness ?? l * 100) / 100,
-              );
-              onChange(rgb01ToHex(nr));
-            },
-            onCommit: () => onCommit?.(),
-          });
-        })() : ce("input", {
+        ce("input", {
           type: "color", value: value || "#ffffff", style: swatch, "aria-label": label,
           onChange: e => onChange(e.target.value),
           onBlur: () => onCommit?.(),
