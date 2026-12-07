@@ -1,4 +1,4 @@
-// Safelight Watermark Extension v1.3.1
+// Safelight Watermark Extension v1.3.3
 // Text or PNG watermark stored on the photo.
 // Develop edits watermark 1 and any extra overlays on the open photo.
 // Library applies watermark 1 to the selected photos.
@@ -349,41 +349,71 @@ function emptyMark(name) {
   });
 }
 
-// Watermark 1 is not "the extension is installed". A photo has it only when
-// this record is stored on that photo. The look still comes from the template.
+function placementOf(raw, tpl) {
+  const src = raw && typeof raw === "object" ? raw : {};
+  const base = tpl || {};
+  return {
+    position: src.position || base.position || "bottom-right",
+    posX: src.posX ?? null,
+    posY: src.posY ?? null,
+    rotation: src.rotation != null ? src.rotation : (base.rotation || 0),
+    offsetX: src.offsetX != null ? src.offsetX : (base.offsetX != null ? base.offsetX : 2),
+    offsetY: src.offsetY != null ? src.offsetY : (base.offsetY != null ? base.offsetY : 2),
+    place: src.place === "strip" ? "strip" : (base.place === "strip" ? "strip" : "on"),
+    stripColor: src.stripColor || base.stripColor || "#111111",
+    stripHeight: src.stripHeight || base.stripHeight || 8,
+  };
+}
+
+// A photo keeps its own copy (`own`). `templateId` only means the chip is still
+// lit, because this copy was applied from that template and has not been edited
+// since. Older records have a templateId and no copy: those still follow the
+// template until the first edit, which stores a copy and switches the chip off.
 function readPrimary(bag, tpls) {
   const raw = bag && bag[PRIMARY_KEY];
-  if (!raw || typeof raw !== "object" || Array.isArray(raw) || raw.on === false || !raw.templateId) return null;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw) || raw.on === false) return null;
+  if (raw.own === true) {
+    const mark = stampFromTemplate({ ...raw, ...placementOf(raw, raw) }, true);
+    mark.own = true;
+    if (raw.templateId) mark.templateId = raw.templateId;
+    if (raw.fromId) mark.fromId = raw.fromId;
+    return mark;
+  }
+  if (!raw.templateId) return null;
   const list = tpls && tpls.length ? tpls : loadTemplates();
   const tpl = list.find(t => t.id === raw.templateId);
   if (!tpl) return null;
-  return stampFromTemplate({
-    ...tpl,
-    position: raw.position || tpl.position,
-    posX: raw.posX,
-    posY: raw.posY,
-    rotation: raw.rotation,
-    offsetX: raw.offsetX != null ? raw.offsetX : tpl.offsetX,
-    offsetY: raw.offsetY != null ? raw.offsetY : tpl.offsetY,
-    place: raw.place === "strip" ? "strip" : "on",
-    stripColor: raw.stripColor || tpl.stripColor,
-    stripHeight: raw.stripHeight || tpl.stripHeight,
-  }, true);
+  const mark = stampFromTemplate({ ...tpl, ...placementOf(raw, tpl) }, true);
+  mark.templateId = raw.templateId;
+  return mark;
 }
 
-// Library apply stores watermark 1 only. A free placement on the template
-// becomes the bottom-right anchor; extra overlays are left untouched.
+function ownPrimary(look, fromId, templateId) {
+  const mark = stampFromTemplate(look || {}, true);
+  const rec = {
+    on: true,
+    own: true,
+    fromId: fromId || null,
+    name: mark.name,
+    mode: mark.mode,
+    text: mark.text,
+    fontFamily: mark.fontFamily,
+    fontSize: mark.fontSize,
+    color: mark.color,
+    opacity: mark.opacity,
+    imageDataUrl: mark.imageDataUrl,
+    ...placementOf(mark, mark),
+  };
+  if (templateId) rec.templateId = templateId;
+  return rec;
+}
+
+// Library apply stores a copy of watermark 1 on each photo. Later edits to the
+// template do not change that copy. A free placement becomes the bottom-right
+// anchor. Extra overlays are left untouched.
 export function primaryFromTemplate(tpl) {
   if (!tpl || !tpl.id || tpl.mode === "empty") return null;
-  const offset = (v, fallback) => (v != null && Number.isFinite(Number(v)) ? Number(v) : fallback);
-  return {
-    on: true,
-    templateId: tpl.id,
-    position: POSITIONS.includes(tpl.position) ? tpl.position : "bottom-right",
-    rotation: markRotation(tpl),
-    offsetX: offset(tpl.offsetX, 2),
-    offsetY: offset(tpl.offsetY, 2),
-  };
+  return ownPrimary(tpl, tpl.id, tpl.id);
 }
 
 export const WATERMARK_OFF = { on: false };
@@ -955,21 +985,32 @@ export function activate(api) {
     const selectTemplate = (i) => {
       setActiveIdx(i);
       const tpl = templates[i];
-      if (!tpl) return;
+      if (!tpl || tpl.mode === "empty") return;
       saveActiveTemplateId(tpl.id);
       const dev = stores?.useDevelopStore?.getState?.();
-      const prev = dev && dev.paramBag && dev.paramBag[PRIMARY_KEY];
-      if (dev && dev.photoId && prev && prev.on !== false && prev.templateId) {
-        writeBag({ [PRIMARY_KEY]: { ...prev, on: true, templateId: tpl.id } }, "Watermark", true);
-      }
+      if (!dev || !dev.photoId) return;
+      const prev = dev.paramBag && dev.paramBag[PRIMARY_KEY];
+      const place = prev && prev.on !== false ? placementOf(prev, tpl) : placementOf(tpl, tpl);
+      writeBag({ [PRIMARY_KEY]: { ...ownPrimary({ ...tpl, ...place }, tpl.id, tpl.id), ...place } }, "Watermark", true);
     };
 
-    const update = (key, val) => {
-      setTemplates(prev => {
-        const next = prev.map((x, i) => i === activeIdx ? { ...x, [key]: val } : x);
-        saveTemplates(next);
-        return next;
-      });
+    const updateLook = (key, val, mode) => {
+      const dev = stores?.useDevelopStore?.getState?.();
+      if (!dev || !dev.photoId) return;
+      const raw = (dev.paramBag && dev.paramBag[PRIMARY_KEY]) || {};
+      let base = t;
+      let fromId = t && t.id;
+      if (raw.on !== false && raw.own) {
+        base = raw;
+        fromId = raw.fromId || raw.templateId || fromId;
+      } else if (raw.on !== false && raw.templateId) {
+        const tpl = templates.find(x => x.id === raw.templateId) || t;
+        base = { ...tpl, ...placementOf(raw, tpl), name: tpl.name };
+        fromId = raw.templateId;
+      }
+      const next = ownPrimary({ ...base, [key]: val }, fromId, null);
+      const how = mode === "live" ? "live" : (key === "text" ? false : true);
+      writeBag({ [PRIMARY_KEY]: next }, "Watermark", how);
     };
 
     const addPanel = () => {
@@ -997,19 +1038,26 @@ export function activate(api) {
       syncInstancePanels(false);
     };
 
-    const currentLook = () => ({
-      ...t,
-      position: placeOf.position === "free" ? t.position : (placeOf.position || t.position),
-      offsetX: placeOf.offsetX != null ? placeOf.offsetX : t.offsetX,
-      offsetY: placeOf.offsetY != null ? placeOf.offsetY : t.offsetY,
-      rotation: markRotation(placeOf),
-    });
+    const photoLook = () => {
+      const dev = stores?.useDevelopStore?.getState?.();
+      const raw = dev && dev.paramBag && dev.paramBag[PRIMARY_KEY];
+      if (raw && raw.on !== false && raw.own) return { ...raw, ...placementOf(raw, raw) };
+      if (raw && raw.on !== false && raw.templateId) {
+        const tpl = templates.find(x => x.id === raw.templateId) || t;
+        return { ...tpl, ...placementOf(raw, tpl), name: tpl.name };
+      }
+      return t;
+    };
 
     const overwriteTemplate = () => {
-      if (!t) return;
-      const look = currentLook();
+      const dev = stores?.useDevelopStore?.getState?.();
+      const raw = dev && dev.paramBag && dev.paramBag[PRIMARY_KEY];
+      const targetId = (raw && (raw.fromId || raw.templateId)) || (t && t.id);
+      const tpl = templates.find(x => x.id === targetId) || t;
+      if (!tpl) return;
+      const look = photoLook();
       setTemplates(prev => {
-        const next = prev.map((x, i) => i === activeIdx ? { ...look, id: x.id, name: x.name } : x);
+        const next = prev.map(x => x.id === tpl.id ? { ...look, id: x.id, name: x.name } : x);
         saveTemplates(next);
         return next;
       });
@@ -1017,10 +1065,10 @@ export function activate(api) {
 
     const saveAsTemplate = (name) => {
       const n = (name || "").trim();
-      if (!n || !t) return;
+      if (!n) return;
       setShowNew(false);
       setNewName("");
-      const look = currentLook();
+      const look = photoLook();
       const existing = templates.find(x => x.name === n);
       if (existing) {
         setTemplates(prev => {
@@ -1031,11 +1079,6 @@ export function activate(api) {
         const i = templates.findIndex(x => x.id === existing.id);
         if (i >= 0) setActiveIdx(i);
         saveActiveTemplateId(existing.id);
-        if (primaryOn) {
-          const dev = stores?.useDevelopStore?.getState?.();
-          const prev = dev && dev.paramBag && dev.paramBag[PRIMARY_KEY];
-          if (prev && prev.on !== false) writeBag({ [PRIMARY_KEY]: { ...prev, on: true, templateId: existing.id } }, "Watermark", true);
-        }
         return;
       }
       const id = Date.now().toString();
@@ -1047,11 +1090,6 @@ export function activate(api) {
       });
       setActiveIdx(templates.length);
       saveActiveTemplateId(id);
-      if (primaryOn) {
-        const dev = stores?.useDevelopStore?.getState?.();
-        const prev = dev && dev.paramBag && dev.paramBag[PRIMARY_KEY];
-        if (prev && prev.on !== false) writeBag({ [PRIMARY_KEY]: { ...prev, on: true, templateId: id } }, "Watermark", true);
-      }
     };
 
     const resetEverything = () => {
@@ -1100,7 +1138,13 @@ export function activate(api) {
         return next;
       });
       if (primary && primary.templateId === removedId) {
-        writeBag({ [PRIMARY_KEY]: { ...primary, on: false } }, "Watermark", true);
+        if (primary.own) {
+          const kept = { ...primary, on: true };
+          delete kept.templateId;
+          writeBag({ [PRIMARY_KEY]: kept }, "Watermark", true);
+        } else {
+          writeBag({ [PRIMARY_KEY]: { ...primary, on: false } }, "Watermark", true);
+        }
       }
     };
 
@@ -1108,7 +1152,7 @@ export function activate(api) {
       const file = e.target.files?.[0];
       if (!file) return;
       const reader = new FileReader();
-      reader.onload = ev => update("imageDataUrl", ev.target.result);
+      reader.onload = ev => updateLook("imageDataUrl", ev.target.result);
       reader.readAsDataURL(file);
     };
 
@@ -1118,7 +1162,7 @@ export function activate(api) {
       const sync = state => {
         const ids = readInstanceIds(state && state.paramBag);
         const raw = state && state.paramBag && state.paramBag[PRIMARY_KEY];
-        const nextPrimary = raw && raw.on !== false && raw.templateId ? raw : null;
+        const nextPrimary = raw && raw.on !== false && (raw.own || raw.templateId) ? raw : null;
         setDevelopPhotoId(state && state.photoId || null);
         setInstanceIds(prev => (prev.length === ids.length && prev.every((n, i) => n === ids[i]) ? prev : ids));
         setPrimary(prev => (JSON.stringify(prev) === JSON.stringify(nextPrimary) ? prev : nextPrimary));
@@ -1129,31 +1173,32 @@ export function activate(api) {
 
     useEffect(() => () => { flushMarks(); }, []);
 
-    const primaryOn = !!(primary && primary.templateId);
-    const placeOf = primaryOn ? {
-      position: primary.position || t.position,
-      rotation: primary.rotation != null ? primary.rotation : t.rotation,
-      offsetX: primary.offsetX != null ? primary.offsetX : t.offsetX,
-      offsetY: primary.offsetY != null ? primary.offsetY : t.offsetY,
-    } : t;
+    const primaryOn = !!(primary && (primary.own || primary.templateId));
+    const linkedTpl = primary && primary.templateId ? templates.find(x => x.id === primary.templateId) : null;
+    const shown = primary && primary.own
+      ? { ...primary, ...placementOf(primary, primary) }
+      : primary && linkedTpl
+        ? { ...linkedTpl, ...placementOf(primary, linkedTpl) }
+        : t;
+    const placeOf = primaryOn ? placementOf(primary, shown) : shown;
 
     const setPrimaryPlacement = (patch, immediate) => {
       const dev = stores?.useDevelopStore?.getState?.();
       if (!dev || !dev.photoId) return;
       const prev = (dev.paramBag && dev.paramBag[PRIMARY_KEY]) || {};
+      const how = immediate === "live" ? "live" : immediate !== false;
+      if (prev.own) {
+        writeBag({ [PRIMARY_KEY]: { ...prev, on: true, ...patch } }, "Watermark", how);
+        return;
+      }
       writeBag({
         [PRIMARY_KEY]: {
           on: true,
-          templateId: prev.templateId || t.id,
-          position: prev.position || t.position,
-          posX: prev.posX ?? null,
-          posY: prev.posY ?? null,
-          rotation: prev.rotation || 0,
-          offsetX: prev.offsetX != null ? prev.offsetX : t.offsetX,
-          offsetY: prev.offsetY != null ? prev.offsetY : t.offsetY,
+          templateId: prev.templateId || (t && t.id),
+          ...placementOf(prev, t),
           ...patch,
         },
-      }, "Watermark", immediate === "live" ? "live" : immediate !== false);
+      }, "Watermark", how);
     };
 
     const togglePrimary = (on) => {
@@ -1181,20 +1226,10 @@ export function activate(api) {
         togglePrimary(false);
         return;
       }
-      update("mode", v);
-      if (!primaryOn) {
-        setPrimaryPlacement({
-          on: true,
-          templateId: t.id,
-          position: t.position,
-          rotation: t.rotation || 0,
-          offsetX: t.offsetX,
-          offsetY: t.offsetY,
-        }, true);
-      }
+      updateLook("mode", v);
     };
 
-    const photoType = !primaryOn ? "empty" : (t.mode === "image" ? "image" : "text");
+    const photoType = !primaryOn ? "empty" : (shown.mode === "image" ? "image" : "text");
     const storedDefault = defId && templates.some(x => x.id === defId) ? defId : "";
     const starTpl = templates.find(x => x.id === storedDefault) || resolveDefault(templates, "default");
     const isDefault = !!(t && starTpl && t.id === starTpl.id);
@@ -1211,21 +1246,6 @@ export function activate(api) {
       if (!def) return;
       const i = templates.findIndex(x => x.id === def.id);
       if (i >= 0) selectTemplate(i);
-      const dev = stores?.useDevelopStore?.getState?.();
-      if (!dev || !dev.photoId) return;
-      const prev = (dev.paramBag && dev.paramBag[PRIMARY_KEY]) || {};
-      writeBag({
-        [PRIMARY_KEY]: {
-          on: true,
-          templateId: def.id,
-          position: prev.position || def.position,
-          posX: prev.posX ?? null,
-          posY: prev.posY ?? null,
-          rotation: prev.rotation || 0,
-          offsetX: prev.offsetX != null ? prev.offsetX : def.offsetX,
-          offsetY: prev.offsetY != null ? prev.offsetY : def.offsetY,
-        },
-      }, "Watermark", true);
     };
 
     const placeValue = (key, fallback) => {
@@ -1238,14 +1258,14 @@ export function activate(api) {
       ce("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" } },
         ...templates.map((tp, i) =>
           ce("button", {
-            key: tp.id, type: "button", style: chipStyle(i === activeIdx),
+            key: tp.id, type: "button",             style: chipStyle(!!(primary && primary.templateId === tp.id)),
             onClick: () => selectTemplate(i),
             onDoubleClick: () => {
-              selectTemplate(i);
+              setActiveIdx(i);
               setNewName(tp.name);
               setShowNew("rename");
             },
-            title: "Click to select · Double-click to rename",
+            title: "Click to use this template on this photo. Double-click to rename it.",
           }, `${starTpl && tp.id === starTpl.id ? "★ " : ""}${tp.name}`)
         )
       ),
@@ -1305,41 +1325,42 @@ export function activate(api) {
         ce("span", { style: labelStyle }, "Text"),
         ce("div", { style: { flex: "0 1 60%" } },
           ce("input", {
-            style: fieldInput, type: "text", value: t.text || "",
-            onKeyDown: stopKeys,
-            onChange: e => update("text", e.target.value),
+            style: fieldInput, type: "text", value: shown.text || "",
+            onKeyDown: stopKeys, onBlur: flushMarks,
+            onChange: e => updateLook("text", e.target.value),
           }),
         ),
       ),
       photoType === "text" && ce(SelectRow, {
-        label: "Font", value: t.fontFamily || "sans-serif", options: FONT_OPTIONS,
-        onChange: v => update("fontFamily", v),
+        label: "Font", value: shown.fontFamily || "sans-serif", options: FONT_OPTIONS,
+        onChange: v => updateLook("fontFamily", v),
       }),
       photoType === "text" && ce(ColorRow, {
-        label: "Color", value: t.color || "#ffffff",
-        onChange: v => update("color", v),
+        label: "Color", value: shown.color || "#ffffff",
+        onChange: v => updateLook("color", v, "live"),
+        onCommit: () => commitBag("Watermark"),
       }),
       photoType === "image" && ce("div", { style: { display: "flex", gap: 6, justifyContent: "flex-end", alignItems: "center" } },
         ce("button", { type: "button", style: smallBtn, onClick: () => fileRef.current && fileRef.current.click() },
-          t.imageDataUrl ? "Replace PNG" : "Choose PNG"),
+          shown.imageDataUrl ? "Replace PNG" : "Choose PNG"),
         ce("input", { ref: fileRef, type: "file", accept: "image/png", style: { display: "none" }, onChange: loadImage }),
-        t.imageDataUrl ? ce("img", {
-          src: t.imageDataUrl,
+        shown.imageDataUrl ? ce("img", {
+          src: shown.imageDataUrl,
           style: { maxHeight: 22, maxWidth: 44, borderRadius: 4, border: "1px solid var(--color-border)" },
         }) : null,
       ),
 
       photoType !== "empty" && ce(NumSlider, {
         label: "Size", min: 0.5, max: 40, step: 0.5, defaultValue: 2.5,
-        value: Number(t.fontSize),
-        onChange: v => update("fontSize", v),
-        onCommit: () => {},
+        value: Number(shown.fontSize),
+        onChange: v => updateLook("fontSize", v, "live"),
+        onCommit: () => commitBag("Watermark"),
       }),
       photoType !== "empty" && ce(NumSlider, {
         label: "Opacity", min: 0, max: 100, step: 1, defaultValue: 80,
-        value: Number(t.opacity),
-        onChange: v => update("opacity", v),
-        onCommit: () => {},
+        value: Number(shown.opacity),
+        onChange: v => updateLook("opacity", v, "live"),
+        onCommit: () => commitBag("Watermark"),
       }),
       photoType !== "empty" && ce(SelectRow, {
         label: "Anchor", value: placeOf.position === "free" ? "free" : (placeOf.position || "bottom-right"),
@@ -1347,28 +1368,30 @@ export function activate(api) {
         onChange: v => {
           if (v === "free") return;
           if (primaryOn) setPrimaryPlacement({ position: v, posX: null, posY: null }, true);
-          else update("position", v);
+          else updateLook("position", v);
         },
       }),
       photoType !== "empty" && ce(NumSlider, {
         label: "Rotate", min: -180, max: 180, step: 1, defaultValue: 0,
         value: markRotation(placeOf),
-        onChange: v => primaryOn ? setPrimaryPlacement({ rotation: v }, "live") : update("rotation", v),
+        onChange: v => primaryOn ? setPrimaryPlacement({ rotation: v }, "live") : updateLook("rotation", v, "live"),
         onCommit: () => { if (primaryOn) commitBag("Watermark"); },
       }),
       photoType !== "empty" && ce(NumSlider, {
         label: "Offset X", min: 0, max: 20, step: 0.5, defaultValue: 2,
         value: Number(placeValue("offsetX", 2)),
-        onChange: v => primaryOn ? setPrimaryPlacement({ offsetX: v }, "live") : update("offsetX", v),
+        onChange: v => primaryOn ? setPrimaryPlacement({ offsetX: v }, "live") : updateLook("offsetX", v, "live"),
         onCommit: () => { if (primaryOn) commitBag("Watermark"); },
       }),
       photoType !== "empty" && ce(NumSlider, {
         label: "Offset Y", min: 0, max: 20, step: 0.5, defaultValue: 2,
         value: Number(placeValue("offsetY", 2)),
-        onChange: v => primaryOn ? setPrimaryPlacement({ offsetY: v }, "live") : update("offsetY", v),
+        onChange: v => primaryOn ? setPrimaryPlacement({ offsetY: v }, "live") : updateLook("offsetY", v, "live"),
         onCommit: () => { if (primaryOn) commitBag("Watermark"); },
       }),
-      ce("div", { style: hintStyle }, "Drag a watermark on the photo to move it. The dot on it rotates."),
+      ce("div", { style: hintStyle }, primary && primary.own && !primary.templateId
+        ? "This change stays on this photo. Overwrite saves it into the template. Click a chip to use a template here."
+        : "Drag a watermark on the photo to move it. The dot on it rotates. A change to the look stays on this photo and switches the chip off."),
     );
   }
 
@@ -1467,20 +1490,17 @@ export function activate(api) {
         const dev = stores?.useDevelopStore?.getState?.();
         const prev = (dev && dev.paramBag && dev.paramBag[PRIMARY_KEY]) || {};
         const active = resolveExportTemplate(loadTemplates());
-        writeBag({
-          [PRIMARY_KEY]: {
-            ...prev,
-            on: true,
-            templateId: prev.templateId || (active && active.id),
-            ...patch,
-          },
-        }, "Watermark", true);
+        const next = { ...prev, on: true, ...patch };
+        if (!prev.own && !next.templateId && active && active.id) next.templateId = active.id;
+        writeBag({ [PRIMARY_KEY]: next }, "Watermark", true);
         return;
       }
       const dev = stores?.useDevelopStore?.getState?.();
       const base = readMark(dev && dev.paramBag, g.instanceId);
       if (!base) return;
-      writeBag({ [markKey(g.instanceId)]: { ...base, ...patch } }, `Watermark ${g.instanceId}`, true);
+      const placed = { ...base, ...patch };
+      delete placed.templateId;
+      writeBag({ [markKey(g.instanceId)]: placed }, `Watermark ${g.instanceId}`, true);
     };
 
     const markNode = (item, boxW, boxH, long) => {
@@ -1602,6 +1622,7 @@ export function activate(api) {
       setMark(prev => {
         const base = prev || emptyMark(`Watermark ${instanceId}`);
         const next = { ...base, [key]: val, id: base.id };
+        delete next.templateId;
         const how = mode === "live" ? "live" : (key === "text" ? false : true);
         writeBag({ [markKey(instanceId)]: next }, `Watermark ${instanceId}`, how);
         return next;

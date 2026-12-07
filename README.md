@@ -2,7 +2,7 @@
 
 A text or transparent PNG watermark for [Safelight](https://github.com/anthonyreimche/SafeLight). The mark is stored on the photo. Develop draws it on the open photo. The library thumbnail draws it on top of the cell. Export burns in the marks saved on that photo.
 
-- **Version:** 1.3.2
+- **Version:** 1.3.3
 - **Requires:** Safelight 3.2.6 or newer
 - **Author:** OPGERUIMD97
 - **Entry point:** `dist/index.js`
@@ -28,7 +28,7 @@ The Watermark panel edits the photo that is open.
 - **Add extra watermark** opens Watermark 2, 3, … under this panel. Each one starts empty. A template chip on that panel applies the look and turns it on. These extra marks exist only in Develop.
 - A green dot in the header means that watermark is on this photo. Hold the eye to hide it. Right-click the header and choose **Reset to defaults** to turn that one watermark off, as one undo step. **Reset all** also deletes every template, after you confirm.
 
-The look (text, PNG, font, colour, size, opacity) lives on the template. The photo stores which template watermark 1 uses, and where the mark sits. Change the template later and every photo that points at it changes with it. An extra watermark keeps its own copy of the look.
+Each photo keeps its own watermark. Clicking a template chip copies that look onto the open photo and lights the chip. Changing the text, colour, size or anything else stays on that photo and switches the chip off. **Overwrite** is what writes the open photo back into the template. Click the chip again, or use **Apply** in the Library, to put that template on a photo. An extra watermark works the same way.
 
 ## In the Library
 
@@ -64,6 +64,10 @@ The Library Export panel has no Watermark section. Export still burns in the mar
 - Templates live in this Safelight profile (`safelight-watermark-templates`). The default template is `safelight-watermark-default-id`.
 
 ## Changelog
+
+### 1.3.3
+
+- A change in Watermark, Watermark 2 or Watermark 3 stays on the open photo. The template chip switches off. The template changes only when you click Overwrite.
 
 ### 1.3.2
 
