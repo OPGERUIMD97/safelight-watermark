@@ -1,4 +1,4 @@
-// Safelight Watermark Extension v1.3.3
+// Safelight Watermark Extension v1.3.4
 // Text or PNG watermark stored on the photo.
 // Develop edits watermark 1 and any extra overlays on the open photo.
 // Library applies watermark 1 to the selected photos.
@@ -936,8 +936,7 @@ export function activate(api) {
           onClick: () => run(primaryFromTemplate(pick), `Watermark template: ${pick.name}`, "Adding"),
         }, n ? `Apply to ${n} photo${n === 1 ? "" : "s"}` : "Select photos")),
       status ? ce("div", { style: { fontSize: 11 } }, status) : null,
-      n ? ce("div", { style: { display: "flex", alignItems: "center", gap: 6, fontSize: 11 } },
-        withMark.length ? activeDot(`Watermark on: ${names.join(", ")}`) : null,
+      n ? ce("div", { style: { fontSize: 11 } },
         withMark.length
           ? `${withMark.length} of ${n} selected ${withMark.length === 1 ? "has" : "have"} a watermark (${names.join(", ")})`
           : `None of the ${n} selected ${n === 1 ? "has" : "have"} a watermark`) : null,
@@ -1966,7 +1965,6 @@ export function activate(api) {
         modules: ["develop"],
         defaultDock: { module: "develop", direction: "right", order: 210 + index },
         order: 210 + index,
-        headerAccessory: instanceHeaderDot(id),
         ownsBag: [markKey(id)],
         onReset: () => {
           writeBag({ [markKey(id)]: emptyMark(`Watermark ${id}`) }, `Watermark ${id}`, true);
@@ -2136,57 +2134,13 @@ export function activate(api) {
     component: DevelopOverlay,
   });
 
-  function activeDot(label) {
-    return ce("span", {
-      title: label,
-      "aria-label": label,
-      role: "img",
-      style: {
-        width: 8, height: 8, borderRadius: "50%", display: "inline-block",
-        background: "var(--color-success, #3fb950)",
-        boxShadow: "0 0 0 1px rgba(0,0,0,0.35)",
-      },
-    });
-  }
-
-  function ActiveDot() {
-    const module = useModuleId();
-    const selected = useCatalogStore ? useCatalogStore(s => s.selectedIds) : null;
-    const map = useMarkMap ? useMarkMap(s => s.map) : null;
-    const bag = stores.useDevelopStore(s => s.paramBag);
-    const key = module === "library" && selected ? Array.from(selected).join("|") : "";
-    useEffect(() => {
-      if (!key) return;
-      for (const id of key.split("|")) if (!map || map[id] === undefined) void refreshMark(id);
-    }, [key]);
-    if (module === "library") {
-      const ids = key ? key.split("|") : [];
-      const on = ids.filter(id => map && map[id]);
-      if (!on.length) return null;
-      const names = Array.from(new Set(on.map(id => map[id].name || "Watermark")));
-      return activeDot(`Watermark on ${on.length} of ${ids.length} selected: ${names.join(", ")}`);
-    }
-    const primary = readPrimary(bag, loadTemplates());
-    if (!primary) return null;
-    return activeDot(`Watermark on: ${primary.name || "Watermark"}`);
-  }
-
-  function instanceHeaderDot(id) {
-    return function InstanceDot() {
-      const bag = stores.useDevelopStore(s => s.paramBag);
-      const mark = readMark(bag, id);
-      if (!mark || mark.mode === "empty") return null;
-      return activeDot(`Watermark on: ${mark.name || `Watermark ${id}`}`);
-    };
-  }
-
+  // Safelight 3.2.11+ draws the panel effect dot from ownsBag / dormantWhen (#371).
   api.registerPanel({
     id: "safelight-watermark.panel",
     title: "Watermark",
     component: WatermarkPanel,
     modules: ["develop", "library"],
     defaultDock: { module: "develop", direction: "right", order: 200 },
-    headerAccessory: ActiveDot,
     ownsBag: [PRIMARY_KEY],
     onReset: () => {
       if (!inDevelop()) return;

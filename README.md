@@ -2,7 +2,7 @@
 
 A text or transparent PNG watermark for [Safelight](https://github.com/anthonyreimche/SafeLight). The mark is stored on the photo. Develop draws it on the open photo. The library thumbnail draws it on top of the cell. Export burns in the marks saved on that photo.
 
-- **Version:** 1.3.3
+- **Version:** 1.3.4
 - **Requires:** Safelight 3.2.6 or newer
 - **Author:** OPGERUIMD97
 - **Entry point:** `dist/index.js`
@@ -26,7 +26,7 @@ The Watermark panel edits the photo that is open.
 - **Size, opacity, rotate, offset X and offset Y** are sliders. **Font** and **Anchor** are choice lists. Colour is a swatch with an eyedropper.
 - Drag the mark on the photo to move it. Drag the dot to rotate it.
 - **Add extra watermark** opens Watermark 2, 3, … under this panel. Each one starts empty. A template chip on that panel applies the look and turns it on. These extra marks exist only in Develop.
-- A green dot in the header means that watermark is on this photo. Hold the eye to hide it. Right-click the header and choose **Reset to defaults** to turn that one watermark off, as one undo step. **Reset all** also deletes every template, after you confirm.
+- Hold the eye to hide the mark. Right-click the header and choose **Reset to defaults** to turn that one watermark off, as one undo step. **Reset all** also deletes every template, after you confirm. On Safelight 3.2.11+ the panel header shows the app's own effect mark when a watermark is on.
 
 Each photo keeps its own watermark. Clicking a template chip copies that look onto the open photo and lights the chip. Changing the text, colour, size or anything else stays on that photo and switches the chip off. **Overwrite** is what writes the open photo back into the template. Click the chip again, or use **Apply** in the Library, to put that template on a photo. An extra watermark works the same way.
 
@@ -41,7 +41,7 @@ Dock the Watermark panel in the Library to put watermark 1 on many photos at onc
 
 Every selected photo gets one undoable step. Extra watermarks already on a photo stay as they are. The panel works on the selection, not on the Develop controls of the photo that happens to be open. Fine-tune a single photo in Develop.
 
-A green dot in the header, and a line in the panel, show how many of the selected photos have watermark 1. The library thumbnail draws the saved marks on top of the cell as soon as they are stored. The thumbnail picture itself is not rebuilt.
+A line in the panel shows how many of the selected photos have watermark 1. The library thumbnail draws the saved marks on top of the cell as soon as they are stored. The thumbnail picture itself is not rebuilt.
 
 The Library Export panel has no Watermark section. Export still burns in the marks saved on each photo.
 
@@ -64,6 +64,10 @@ The Library Export panel has no Watermark section. Export still burns in the mar
 - Templates live in this Safelight profile (`safelight-watermark-templates`). The default template is `safelight-watermark-default-id`.
 
 ## Changelog
+
+### 1.3.4
+
+- Drops the custom green panel-header dots (main and extra watermarks). Safelight 3.2.11+ marks the panel from `ownsBag` (#371).
 
 ### 1.3.3
 
