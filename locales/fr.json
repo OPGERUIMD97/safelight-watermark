@@ -35,10 +35,6 @@
     "other": "Appliquer à {count} photos"
   },
   "Select photos": "Sélectionnez des photos",
-  "{marked} of {count} selected photos have a watermark ({names})": {
-    "one": "{marked} photo sélectionnée sur {count} a un filigrane ({names})",
-    "other": "{marked} photos sélectionnées sur {count} ont un filigrane ({names})"
-  },
   "None of the {count} selected photos has a watermark": {
     "one": "La photo sélectionnée n’a pas de filigrane",
     "other": "Aucune des {count} photos sélectionnées n’a de filigrane"
@@ -81,5 +77,9 @@
   "Strip color": "Couleur du bandeau",
   "Strip height": "Hauteur du bandeau",
   "Empty draws nothing. Choose Text, PNG Image, or a template.": "Vide ne dessine rien. Choisissez Texte, Image PNG ou un modèle.",
-  "Drag this watermark on the photo to move it. Hold its eye to hide this one.": "Faites glisser ce filigrane sur la photo pour le déplacer. Maintenez son œil pour le masquer."
+  "Drag this watermark on the photo to move it. Hold its eye to hide this one.": "Faites glisser ce filigrane sur la photo pour le déplacer. Maintenez son œil pour le masquer.",
+  "{count} of {total} selected photos have a watermark ({names})": {
+    "one": "{count} photo sur {total} a un filigrane ({names})",
+    "other": "{count} photos sur {total} ont un filigrane ({names})"
+  }
 }

@@ -1,4 +1,4 @@
-// Safelight Watermark Extension v1.4.0
+// Safelight Watermark Extension v1.4.1
 // Text or PNG watermark stored on the photo.
 // Develop edits watermark 1 and any extra overlays on the open photo.
 // Library applies watermark 1 to the selected photos.
@@ -521,12 +521,14 @@ let closeInstancePanels = () => {};
 export function activate(api) {
   const { react: React, stores } = api;
 
+  const EN_ONE = {
+    "Done: {count} photos. Export as usual.": "Done: {count} photo. Export as usual.",
+    "Apply to {count} photos": "Apply to {count} photo",
+    "{count} of {total} selected photos have a watermark ({names})": "{count} of {total} selected has a watermark ({names})",
+    "None of the {count} selected photos has a watermark": "The selected photo has no watermark",
+  };
   function fillText(message, vars) {
-    let text = message;
-    if (message && typeof message === "object") {
-      const count = vars && vars.count;
-      text = count === 1 ? (message.one || message.other) : (message.other || message.one);
-    }
+    const text = vars && vars.count === 1 && EN_ONE[message] ? EN_ONE[message] : message;
     return String(text || "").replace(/\{([A-Za-z0-9_]+)\}/g, (all, key) => (
       vars && vars[key] != null ? String(vars[key]) : all
     ));
@@ -534,15 +536,22 @@ export function activate(api) {
   function i18nApi() {
     try { return api.i18n || null; } catch { return null; }
   }
-  function tr(message, vars) {
-    const i18n = i18nApi();
-    if (i18n && typeof i18n.t === "function") return i18n.t(message, vars);
-    return fillText(message, vars);
+  function withEnglish(translate) {
+    return (message, vars) => {
+      const out = translate ? translate(message, vars) : null;
+      if (out == null || (EN_ONE[message] && out === String(message).replace(/\{([A-Za-z0-9_]+)\}/g, (all, key) => (
+        vars && vars[key] != null ? String(vars[key]) : all)))) return fillText(message, vars);
+      return out;
+    };
   }
+  const i18nHost = i18nApi();
+  const tr = withEnglish(i18nHost && typeof i18nHost.t === "function" ? i18nHost.t : null);
+  const wrapped = new WeakMap();
   function useTr() {
-    const i18n = i18nApi();
-    if (i18n && typeof i18n.useT === "function") return i18n.useT();
-    return tr;
+    if (!i18nHost || typeof i18nHost.useT !== "function") return tr;
+    const host = i18nHost.useT();
+    if (!wrapped.has(host)) wrapped.set(host, withEnglish(host));
+    return wrapped.get(host);
   }
   const { useState, useEffect, useLayoutEffect, useRef } = React;
   const ce = (type, props, ...ch) => React.createElement(type, props, ...ch);
@@ -967,7 +976,7 @@ export function activate(api) {
       status ? ce("div", { style: { fontSize: 11 } }, status) : null,
       n ? ce("div", { style: { fontSize: 11 } },
         withMark.length
-          ? tr("{marked} of {count} selected photos have a watermark ({names})", { marked: withMark.length, count: n, names: names.join(", ") })
+          ? tr("{count} of {total} selected photos have a watermark ({names})", { count: withMark.length, total: n, names: names.join(", ") })
           : tr("None of the {count} selected photos has a watermark", { count: n })) : null,
       ce("div", { style: hintStyle },
         tr("Select photos in the grid, pick a template and click Apply. Each photo gets watermark 1 as an undoable step, and it goes along with every export."),
@@ -1963,6 +1972,28 @@ export function activate(api) {
     return true;
   }
 
+  function registerInstancePanel(id, index) {
+    api.registerPanel({
+      id: panelId(id),
+      title: tr("Watermark {id}", { id }),
+      component: function WatermarkInstance() { return ce(InstancePanel, { instanceId: id }); },
+      modules: ["develop"],
+      defaultDock: { module: "develop", direction: "right", order: 210 + index },
+      order: 210 + index,
+      ownsBag: [markKey(id)],
+      onReset: () => {
+        writeBag({ [markKey(id)]: emptyMark(`Watermark ${id}`) }, `Watermark ${id}`, true);
+      },
+    });
+  }
+
+  if (i18nHost && typeof i18nHost.onChange === "function") {
+    i18nHost.onChange(() => {
+      if (!panelsAlive) return;
+      [...registeredPanels].forEach(registerInstancePanel);
+    });
+  }
+
   function syncInstancePanels(openId) {
     if (syncingPanels || typeof api.registerPanel !== "function" || !panelsAlive) return;
     syncingPanels = true;
@@ -1990,18 +2021,7 @@ export function activate(api) {
     }
     ids.forEach((id, index) => {
       if (registeredPanels.has(id)) return;
-      api.registerPanel({
-        id: panelId(id),
-        title: tr("Watermark {id}", { id }),
-        component: function WatermarkInstance() { return ce(InstancePanel, { instanceId: id }); },
-        modules: ["develop"],
-        defaultDock: { module: "develop", direction: "right", order: 210 + index },
-        order: 210 + index,
-        ownsBag: [markKey(id)],
-        onReset: () => {
-          writeBag({ [markKey(id)]: emptyMark(`Watermark ${id}`) }, `Watermark ${id}`, true);
-        },
-      });
+      registerInstancePanel(id, index);
       registeredPanels.add(id);
       pendingPlace.add(id);
     });
@@ -2167,18 +2187,6 @@ export function activate(api) {
   });
 
   // Safelight 3.2.11+ draws the panel effect dot from ownsBag / dormantWhen (#371).
-  const i18n = i18nApi();
-  if (i18n && typeof i18n.onChange === "function") {
-    i18n.onChange(() => {
-      shownPanels = null;
-      for (const id of [...registeredPanels]) {
-        try { if (typeof api.unregisterPanel === "function") api.unregisterPanel(panelId(id)); } catch {}
-        registeredPanels.delete(id);
-      }
-      syncInstancePanels();
-    });
-  }
-
   api.registerPanel({
     id: "safelight-watermark.panel",
     title: "Watermark",

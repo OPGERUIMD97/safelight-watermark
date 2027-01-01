@@ -65,6 +65,10 @@ The Library Export panel has no Watermark section. Export still burns in the mar
 
 ## Changelog
 
+### 1.4.1
+
+- Changing the language leaves extra watermark panels where they are. Counts read correctly again for a single photo in English.
+
 ### 1.4.0
 
 - The panel follows the Safelight language in French and German. English stays the source language, and older Safelight keeps showing English.

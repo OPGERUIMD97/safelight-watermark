@@ -35,10 +35,6 @@
     "other": "Auf {count} Fotos anwenden"
   },
   "Select photos": "Fotos auswählen",
-  "{marked} of {count} selected photos have a watermark ({names})": {
-    "one": "{marked} von {count} ausgewählten Fotos hat ein Wasserzeichen ({names})",
-    "other": "{marked} von {count} ausgewählten Fotos haben ein Wasserzeichen ({names})"
-  },
   "None of the {count} selected photos has a watermark": {
     "one": "Das ausgewählte Foto hat kein Wasserzeichen",
     "other": "Keines der {count} ausgewählten Fotos hat ein Wasserzeichen"
@@ -81,5 +77,9 @@
   "Strip color": "Streifenfarbe",
   "Strip height": "Streifenhöhe",
   "Empty draws nothing. Choose Text, PNG Image, or a template.": "Leer zeichnet nichts. Wählen Sie Text, PNG-Bild oder eine Vorlage.",
-  "Drag this watermark on the photo to move it. Hold its eye to hide this one.": "Ziehen Sie dieses Wasserzeichen auf dem Foto, um es zu verschieben. Halten Sie sein Auge, um dieses auszublenden."
+  "Drag this watermark on the photo to move it. Hold its eye to hide this one.": "Ziehen Sie dieses Wasserzeichen auf dem Foto, um es zu verschieben. Halten Sie sein Auge, um dieses auszublenden.",
+  "{count} of {total} selected photos have a watermark ({names})": {
+    "one": "{count} von {total} ausgewählten Fotos hat ein Wasserzeichen ({names})",
+    "other": "{count} von {total} ausgewählten Fotos haben ein Wasserzeichen ({names})"
+  }
 }
