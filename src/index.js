@@ -1,4 +1,4 @@
-// Safelight Watermark Extension v1.3.4
+// Safelight Watermark Extension v1.4.0
 // Text or PNG watermark stored on the photo.
 // Develop edits watermark 1 and any extra overlays on the open photo.
 // Library applies watermark 1 to the selected photos.
@@ -520,6 +520,30 @@ let closeInstancePanels = () => {};
 // ── Panel ─────────────────────────────────────────────────────────────────────
 export function activate(api) {
   const { react: React, stores } = api;
+
+  function fillText(message, vars) {
+    let text = message;
+    if (message && typeof message === "object") {
+      const count = vars && vars.count;
+      text = count === 1 ? (message.one || message.other) : (message.other || message.one);
+    }
+    return String(text || "").replace(/\{([A-Za-z0-9_]+)\}/g, (all, key) => (
+      vars && vars[key] != null ? String(vars[key]) : all
+    ));
+  }
+  function i18nApi() {
+    try { return api.i18n || null; } catch { return null; }
+  }
+  function tr(message, vars) {
+    const i18n = i18nApi();
+    if (i18n && typeof i18n.t === "function") return i18n.t(message, vars);
+    return fillText(message, vars);
+  }
+  function useTr() {
+    const i18n = i18nApi();
+    if (i18n && typeof i18n.useT === "function") return i18n.useT();
+    return tr;
+  }
   const { useState, useEffect, useLayoutEffect, useRef } = React;
   const ce = (type, props, ...ch) => React.createElement(type, props, ...ch);
 
@@ -592,28 +616,31 @@ export function activate(api) {
   });
 
   function SelectRow({ label, value, options, onChange }) {
+    const tr = useTr();
+    const shown = options.map(o => ({ ...o, label: tr(o.label) }));
     const control = ui.Select
-      ? ce(ui.Select, { value, onChange, options, ariaLabel: label })
+      ? ce(ui.Select, { value, onChange, options: shown, ariaLabel: tr(label) })
       : ce("select", {
           value, onChange: e => onChange(e.target.value),
           style: fieldInput,
-        }, options.map(o => ce("option", { key: o.value, value: o.value }, o.label)));
+        }, shown.map(o => ce("option", { key: o.value, value: o.value }, o.label)));
     return ce("div", { style: rowStyle },
-      ce("span", { style: labelStyle }, label),
+      ce("span", { style: labelStyle }, tr(label)),
       ce("div", { style: { flex: "0 1 60%" } }, control),
     );
   }
 
   function NumSlider({ label, value, min, max, step, defaultValue, onChange, onCommit }) {
+    const tr = useTr();
     const shown = Number.isFinite(Number(value)) ? Number(value) : defaultValue;
     if (comps.Slider) {
       return ce(comps.Slider, {
-        label, value: shown, min, max, step, defaultValue,
+        label: tr(label), value: shown, min, max, step, defaultValue,
         onChange, onCommit,
       });
     }
     return ce("label", { style: { display: "block", fontSize: 12 } },
-      `${label}: ${shown}`,
+      `${tr(label)}: ${shown}`,
       ce("input", {
         type: "range", min, max, step, value: shown, style: { width: "100%" },
         onChange: e => onChange(Number(e.target.value)),
@@ -624,6 +651,7 @@ export function activate(api) {
   }
 
   function ColorRow({ label, value, onChange, onCommit }) {
+    const tr = useTr();
     const [picking, setPicking] = useState(false);
     useEffect(() => () => { if (picking) devApi.setPickDrag?.(null); }, [picking]);
     const pick = () => {
@@ -643,7 +671,7 @@ export function activate(api) {
     if (ui.ColourField) {
       const rgb = hexToRgb01(value);
       const [h, s, l] = rgbToHsl(rgb);
-      const name = label || "Color";
+      const name = tr(label || "Color");
       return ce(ui.ColourField, {
         label: name,
         hue: h * 360, saturation: s * 100, lightness: l * 100,
@@ -669,15 +697,15 @@ export function activate(api) {
       color: picking ? "var(--color-on-accent, #fff)" : "inherit",
     };
     return ce("div", { style: { ...rowStyle, minHeight: 28 } },
-      ce("span", { style: labelStyle }, label),
+      ce("span", { style: labelStyle }, tr(label)),
       ce("div", { style: { display: "flex", gap: 6, alignItems: "center" } },
         ce("input", {
-          type: "color", value: value || "#ffffff", style: swatch, "aria-label": label,
+          type: "color", value: value || "#ffffff", style: swatch, "aria-label": tr(label),
           onChange: e => onChange(e.target.value),
           onBlur: () => onCommit?.(),
         }),
         typeof devApi.setPickDrag === "function"
-          ? ce("button", { type: "button", style: btn, title: "Pick a colour from the photo", onClick: pick },
+          ? ce("button", { type: "button", style: btn, title: tr("Pick a colour from the photo"), onClick: pick },
               comps.PickerIcon ? ce(comps.PickerIcon, { size: 12 }) : "⌖")
           : null,
       ),
@@ -867,6 +895,7 @@ export function activate(api) {
   }
 
   function LibraryPanel() {
+    const tr = useTr();
     const selected = useCatalogStore ? useCatalogStore(s => s.selectedIds) : null;
     const ids = selected ? Array.from(selected) : [];
     const n = ids.length;
@@ -890,17 +919,17 @@ export function activate(api) {
     }, [key]);
 
     const withMark = ids.filter(id => map[id]);
-    const names = Array.from(new Set(withMark.map(id => map[id].name || "Watermark")));
+    const names = Array.from(new Set(withMark.map(id => map[id].name || tr("Watermark"))));
     const run = async (value, label, verb) => {
       if (!n || busy) return;
       setBusy(true);
-      setStatus(`${verb} 0 / ${n}…`);
+      setStatus(tr("{verb} {done} / {total}…", { verb: tr(verb), done: 0, total: n }));
       try {
-        const done = await applyToSelection(ids, value, label, d => setStatus(`${verb} ${d} / ${n}…`));
-        setStatus(`Done: ${done} photo${done === 1 ? "" : "s"}. Export as usual.`);
+        const done = await applyToSelection(ids, value, label, d => setStatus(tr("{verb} {done} / {total}…", { verb: tr(verb), done: d, total: n })));
+        setStatus(tr("Done: {count} photos. Export as usual.", { count: done }));
       } catch (err) {
         console.warn("[safelight-watermark] library apply failed:", err);
-        setStatus("Something went wrong; see the console.");
+        setStatus(tr("Something went wrong; see the console."));
       } finally {
         setBusy(false);
       }
@@ -915,11 +944,11 @@ export function activate(api) {
     });
     if (!canWrite) {
       return ce("div", { style: wrapStyle },
-        ce("div", { style: hintStyle }, "This Safelight version can't write watermarks from the Library. Open a photo in Develop to add one."));
+        ce("div", { style: hintStyle }, tr("This Safelight version can't write watermarks from the Library. Open a photo in Develop to add one.")));
     }
     const off = !n || busy || !pick || pick.mode === "empty";
     return ce("div", { style: wrapStyle },
-      ce("span", { style: labelStyle }, "Templates"),
+      ce("span", { style: labelStyle }, tr("Templates")),
       ce("div", { style: { display: "flex", flexWrap: "wrap", gap: 6 } },
         ...list.map(t => ce("button", {
           key: t.id, type: "button", style: chipStyle(t.id === pickId),
@@ -930,19 +959,20 @@ export function activate(api) {
         ce("button", {
           type: "button", style: applyBtn(false, !n || busy), disabled: !n || busy,
           onClick: () => run(WATERMARK_OFF, "Remove watermark", "Removing"),
-        }, "Remove watermark"),
+        }, tr("Remove watermark")),
         ce("button", {
           type: "button", style: applyBtn(true, off), disabled: off,
           onClick: () => run(primaryFromTemplate(pick), `Watermark template: ${pick.name}`, "Adding"),
-        }, n ? `Apply to ${n} photo${n === 1 ? "" : "s"}` : "Select photos")),
+        }, n ? tr("Apply to {count} photos", { count: n }) : tr("Select photos"))),
       status ? ce("div", { style: { fontSize: 11 } }, status) : null,
       n ? ce("div", { style: { fontSize: 11 } },
         withMark.length
-          ? `${withMark.length} of ${n} selected ${withMark.length === 1 ? "has" : "have"} a watermark (${names.join(", ")})`
-          : `None of the ${n} selected ${n === 1 ? "has" : "have"} a watermark`) : null,
+          ? tr("{marked} of {count} selected photos have a watermark ({names})", { marked: withMark.length, count: n, names: names.join(", ") })
+          : tr("None of the {count} selected photos has a watermark", { count: n })) : null,
       ce("div", { style: hintStyle },
-        "Select photos in the grid, pick a template and click Apply. Each photo gets watermark 1 as an undoable step, and it goes along with every export. ",
-        "Extra watermarks stay in Develop. Fine-tune a single photo there."),
+        tr("Select photos in the grid, pick a template and click Apply. Each photo gets watermark 1 as an undoable step, and it goes along with every export."),
+        " ",
+        tr("Extra watermarks stay in Develop. Fine-tune a single photo there.")),
     );
   }
 
@@ -953,6 +983,7 @@ export function activate(api) {
   }
 
   function DevelopWatermark() {
+    const tr = useTr();
     const [templates, setTemplates] = useState(loadTemplates);
     const [activeIdx, setActiveIdx] = useState(() => {
       const tpls = loadTemplates();
@@ -1253,7 +1284,7 @@ export function activate(api) {
     };
 
     return ce("div", { style: wrapStyle },
-      ce("div", { style: labelStyle }, "Templates"),
+      ce("div", { style: labelStyle }, tr("Templates")),
       ce("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" } },
         ...templates.map((tp, i) =>
           ce("button", {
@@ -1264,22 +1295,22 @@ export function activate(api) {
               setNewName(tp.name);
               setShowNew("rename");
             },
-            title: "Click to use this template on this photo. Double-click to rename it.",
+            title: tr("Click to use this template on this photo. Double-click to rename it."),
           }, `${starTpl && tp.id === starTpl.id ? "★ " : ""}${tp.name}`)
         )
       ),
       showNew === "reset"
         ? ce("div", { style: { display: "flex", gap: 6, alignItems: "center", justifyContent: "flex-end" } },
-            ce("span", { style: hintStyle }, "Delete all templates?"),
-            ce("button", { type: "button", style: smallBtn, onClick: resetEverything }, "Reset"),
-            ce("button", { type: "button", style: smallBtn, onClick: () => setShowNew(false) }, "Cancel"),
+            ce("span", { style: hintStyle }, tr("Delete all templates?")),
+            ce("button", { type: "button", style: smallBtn, onClick: resetEverything }, tr("Reset")),
+            ce("button", { type: "button", style: smallBtn, onClick: () => setShowNew(false) }, tr("Cancel")),
           )
         : showNew
         ? ce("div", { style: { display: "flex", gap: 6, alignItems: "center" } },
             ce("input", {
               style: { ...fieldInput, flex: 1 },
               type: "text", value: newName, autoFocus: true,
-              placeholder: "Template name",
+              placeholder: tr("Template name"),
               onChange: e => setNewName(e.target.value),
               onKeyDown: e => {
                 stopKeys(e);
@@ -1287,41 +1318,41 @@ export function activate(api) {
                 if (e.key === "Escape") { setShowNew(false); setNewName(""); }
               },
             }),
-            ce("button", { type: "button", style: smallBtn, onClick: () => showNew === "rename" ? renameTemplate() : saveAsTemplate(newName) }, "Save"),
-            ce("button", { type: "button", style: smallBtn, onClick: () => { setShowNew(false); setNewName(""); } }, "Cancel"),
+            ce("button", { type: "button", style: smallBtn, onClick: () => showNew === "rename" ? renameTemplate() : saveAsTemplate(newName) }, tr("Save")),
+            ce("button", { type: "button", style: smallBtn, onClick: () => { setShowNew(false); setNewName(""); } }, tr("Cancel")),
           )
         : ce("div", { style: { display: "flex", gap: 6, justifyContent: "flex-end", flexWrap: "wrap" } },
             developPhotoId && !primaryOn && starTpl
-              ? ce("button", { type: "button", style: { ...smallBtn, borderColor: "var(--color-accent)" }, onClick: addWatermark }, `Add watermark (★ ${starTpl.name})`)
+              ? ce("button", { type: "button", style: { ...smallBtn, borderColor: "var(--color-accent)" }, onClick: addWatermark }, tr("Add watermark (★ {name})", { name: starTpl.name }))
               : null,
-            t ? ce("button", { type: "button", style: smallBtn, onClick: setDefault }, isDefault ? "★ Default" : "☆ Set as default") : null,
-            t ? ce("button", { type: "button", style: smallBtn, onClick: () => { setNewName(t.name); setShowNew("rename"); } }, "Rename") : null,
-            t ? ce("button", { type: "button", style: smallBtn, onClick: overwriteTemplate }, "Overwrite") : null,
+            t ? ce("button", { type: "button", style: smallBtn, onClick: setDefault }, isDefault ? tr("★ Default") : tr("☆ Set as default")) : null,
+            t ? ce("button", { type: "button", style: smallBtn, onClick: () => { setNewName(t.name); setShowNew("rename"); } }, tr("Rename")) : null,
+            t ? ce("button", { type: "button", style: smallBtn, onClick: overwriteTemplate }, tr("Overwrite")) : null,
             ce("button", {
               type: "button", style: smallBtn,
               onClick: () => { setNewName(t ? `${t.name} copy` : "Watermark"); setShowNew("save"); },
-            }, "Save as template"),
-            templates.length > 1 ? ce("button", { type: "button", style: smallBtn, onClick: deleteTemplate }, "Delete") : null,
-            ce("button", { type: "button", style: smallBtn, onClick: () => setShowNew("reset") }, "Reset all"),
+            }, tr("Save as template")),
+            templates.length > 1 ? ce("button", { type: "button", style: smallBtn, onClick: deleteTemplate }, tr("Delete")) : null,
+            ce("button", { type: "button", style: smallBtn, onClick: () => setShowNew("reset") }, tr("Reset all")),
           ),
 
       developPhotoId && instanceIds.map(id => ce("div", {
         key: id, style: { display: "flex", gap: 6, justifyContent: "flex-end" },
       },
-        ce("button", { type: "button", style: smallBtn, onClick: () => openNewPanel(id) }, `Watermark ${id}`),
-        ce("button", { type: "button", style: smallBtn, onClick: () => removePanel(id) }, "Remove"),
+        ce("button", { type: "button", style: smallBtn, onClick: () => openNewPanel(id) }, tr("Watermark {id}", { id })),
+        ce("button", { type: "button", style: smallBtn, onClick: () => removePanel(id) }, tr("Remove")),
       )),
       ce("div", { style: { display: "flex", justifyContent: "flex-end" } },
-        ce("button", { type: "button", style: { ...smallBtn, opacity: developPhotoId ? 1 : 0.5 }, disabled: !developPhotoId, onClick: addPanel }, "Add extra watermark"),
+        ce("button", { type: "button", style: { ...smallBtn, opacity: developPhotoId ? 1 : 0.5 }, disabled: !developPhotoId, onClick: addPanel }, tr("Add extra watermark")),
       ),
-      !developPhotoId ? ce("div", { style: hintStyle }, "Open a photo in Develop to add a watermark.") : null,
+      !developPhotoId ? ce("div", { style: hintStyle }, tr("Open a photo in Develop to add a watermark.")) : null,
 
       ce(SelectRow, {
         label: "Type", value: photoType, options: TYPE_OPTIONS,
         onChange: setPhotoType,
       }),
       photoType === "text" && ce("div", { style: rowStyle },
-        ce("span", { style: labelStyle }, "Text"),
+        ce("span", { style: labelStyle }, tr("Text")),
         ce("div", { style: { flex: "0 1 60%" } },
           ce("input", {
             style: fieldInput, type: "text", value: shown.text || "",
@@ -1341,7 +1372,7 @@ export function activate(api) {
       }),
       photoType === "image" && ce("div", { style: { display: "flex", gap: 6, justifyContent: "flex-end", alignItems: "center" } },
         ce("button", { type: "button", style: smallBtn, onClick: () => fileRef.current && fileRef.current.click() },
-          shown.imageDataUrl ? "Replace PNG" : "Choose PNG"),
+          shown.imageDataUrl ? tr("Replace PNG") : tr("Choose PNG")),
         ce("input", { ref: fileRef, type: "file", accept: "image/png", style: { display: "none" }, onChange: loadImage }),
         shown.imageDataUrl ? ce("img", {
           src: shown.imageDataUrl,
@@ -1389,8 +1420,8 @@ export function activate(api) {
         onCommit: () => { if (primaryOn) commitBag("Watermark"); },
       }),
       ce("div", { style: hintStyle }, primary && primary.own && !primary.templateId
-        ? "This change stays on this photo. Overwrite saves it into the template. Click a chip to use a template here."
-        : "Drag a watermark on the photo to move it. The dot on it rotates. A change to the look stays on this photo and switches the chip off."),
+        ? tr("This change stays on this photo. Overwrite saves it into the template. Click a chip to use a template here.")
+        : tr("Drag a watermark on the photo to move it. The dot on it rotates. A change to the look stays on this photo and switches the chip off.")),
     );
   }
 
@@ -1591,6 +1622,7 @@ export function activate(api) {
   }
 
   function InstancePanel({ instanceId }) {
+    const tr = useTr();
     const [mark, setMark] = useState(null);
     const [templates, setTemplates] = useState(loadTemplates);
     const [defId, setDefId] = useState(loadDefaultId);
@@ -1716,7 +1748,7 @@ export function activate(api) {
 
     if (!mark) {
       return ce("div", { style: wrapStyle },
-        ce("div", { style: hintStyle }, "This overlay is not on the open photo."));
+        ce("div", { style: hintStyle }, tr("This overlay is not on the open photo.")));
     }
 
     const markType = mark.mode === "image" ? "image" : mark.mode === "empty" ? "empty" : "text";
@@ -1725,28 +1757,28 @@ export function activate(api) {
     const picked = templates.find(x => x.id === mark.templateId) || null;
 
     return ce("div", { style: wrapStyle },
-      ce("div", { style: labelStyle }, "Templates"),
+      ce("div", { style: labelStyle }, tr("Templates")),
       ce("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" } },
         ...templates.map(tp =>
           ce("button", {
             key: tp.id, type: "button",
             style: chipStyle(!!picked && picked.id === tp.id),
             onClick: () => applyTemplate(tp),
-            title: starTpl && tp.id === starTpl.id ? `${tp.name} (default)` : tp.name,
+            title: starTpl && tp.id === starTpl.id ? tr("{name} (default)", { name: tp.name }) : tp.name,
           }, `${starTpl && tp.id === starTpl.id ? "★ " : ""}${tp.name}`)
         )
       ),
       naming === "reset"
         ? ce("div", { style: { display: "flex", gap: 6, alignItems: "center", justifyContent: "flex-end" } },
-            ce("span", { style: hintStyle }, "Delete all templates?"),
-            ce("button", { type: "button", style: smallBtn, onClick: resetEverything }, "Reset"),
-            ce("button", { type: "button", style: smallBtn, onClick: () => setNaming(false) }, "Cancel"),
+            ce("span", { style: hintStyle }, tr("Delete all templates?")),
+            ce("button", { type: "button", style: smallBtn, onClick: resetEverything }, tr("Reset")),
+            ce("button", { type: "button", style: smallBtn, onClick: () => setNaming(false) }, tr("Cancel")),
           )
         : naming
         ? ce("div", { style: { display: "flex", gap: 6, alignItems: "center" } },
             ce("input", {
               style: { ...fieldInput, flex: 1 },
-              type: "text", value: newName, autoFocus: true, placeholder: "Template name",
+              type: "text", value: newName, autoFocus: true, placeholder: tr("Template name"),
               onChange: e => setNewName(e.target.value),
               onKeyDown: e => {
                 stopKeys(e);
@@ -1754,8 +1786,8 @@ export function activate(api) {
                 if (e.key === "Escape") { setNaming(false); setNewName(""); }
               },
             }),
-            ce("button", { type: "button", style: smallBtn, onClick: () => naming === "rename" ? renamePicked() : saveMarkAsTemplate() }, "Save"),
-            ce("button", { type: "button", style: smallBtn, onClick: () => { setNaming(false); setNewName(""); } }, "Cancel"),
+            ce("button", { type: "button", style: smallBtn, onClick: () => naming === "rename" ? renamePicked() : saveMarkAsTemplate() }, tr("Save")),
+            ce("button", { type: "button", style: smallBtn, onClick: () => { setNaming(false); setNewName(""); } }, tr("Cancel")),
           )
         : ce("div", { style: { display: "flex", gap: 6, justifyContent: "flex-end", flexWrap: "wrap" } },
             picked ? ce("button", {
@@ -1765,13 +1797,13 @@ export function activate(api) {
                 saveDefaultId(next);
                 setDefId(next);
               },
-            }, storedDefault === picked.id ? "★ Default" : "☆ Set as default") : null,
-            picked ? ce("button", { type: "button", style: smallBtn, onClick: () => { setNewName(picked.name); setNaming("rename"); } }, "Rename") : null,
-            picked && markType !== "empty" ? ce("button", { type: "button", style: smallBtn, onClick: overwritePicked }, "Overwrite") : null,
+            }, storedDefault === picked.id ? tr("★ Default") : tr("☆ Set as default")) : null,
+            picked ? ce("button", { type: "button", style: smallBtn, onClick: () => { setNewName(picked.name); setNaming("rename"); } }, tr("Rename")) : null,
+            picked && markType !== "empty" ? ce("button", { type: "button", style: smallBtn, onClick: overwritePicked }, tr("Overwrite")) : null,
             markType !== "empty" ? ce("button", {
               type: "button", style: smallBtn,
               onClick: () => { setNewName(`${picked ? picked.name : mark.name || "Watermark"} copy`); setNaming("save"); },
-            }, "Save as template") : null,
+            }, tr("Save as template")) : null,
             picked && templates.length > 1 ? ce("button", {
               type: "button", style: smallBtn,
               onClick: () => {
@@ -1780,8 +1812,8 @@ export function activate(api) {
                 saveTemplates(next);
                 setTemplates(next);
               },
-            }, "Delete") : null,
-            ce("button", { type: "button", style: smallBtn, onClick: () => setNaming("reset") }, "Reset all"),
+            }, tr("Delete")) : null,
+            ce("button", { type: "button", style: smallBtn, onClick: () => setNaming("reset") }, tr("Reset all")),
           ),
 
       ce(SelectRow, {
@@ -1789,7 +1821,7 @@ export function activate(api) {
         onChange: v => updateMark("mode", v),
       }),
       markType === "text" && ce("div", { style: rowStyle },
-        ce("span", { style: labelStyle }, "Text"),
+        ce("span", { style: labelStyle }, tr("Text")),
         ce("div", { style: { flex: "0 1 60%" } },
           ce("input", {
             style: fieldInput, type: "text", value: mark.text || "",
@@ -1809,7 +1841,7 @@ export function activate(api) {
       }),
       markType === "image" && ce("div", { style: { display: "flex", gap: 6, justifyContent: "flex-end", alignItems: "center" } },
         ce("button", { type: "button", style: smallBtn, onClick: () => fileRef.current && fileRef.current.click() },
-          mark.imageDataUrl ? "Replace PNG" : "Choose PNG"),
+          mark.imageDataUrl ? tr("Replace PNG") : tr("Choose PNG")),
         ce("input", { ref: fileRef, type: "file", accept: "image/png", style: { display: "none" }, onChange: loadImage }),
       ),
       markType !== "empty" && ce(NumSlider, {
@@ -1863,11 +1895,11 @@ export function activate(api) {
         onCommit: commitMark,
       }),
       ce("div", { style: { display: "flex", justifyContent: "flex-end" } },
-        ce("button", { type: "button", style: smallBtn, onClick: () => removeInstance(instanceId) }, "Remove"),
+        ce("button", { type: "button", style: smallBtn, onClick: () => removeInstance(instanceId) }, tr("Remove")),
       ),
       ce("div", { style: hintStyle }, markType === "empty"
-        ? "Empty draws nothing. Choose Text, PNG Image, or a template."
-        : "Drag this watermark on the photo to move it. Hold its eye to hide this one."),
+        ? tr("Empty draws nothing. Choose Text, PNG Image, or a template.")
+        : tr("Drag this watermark on the photo to move it. Hold its eye to hide this one.")),
     );
   }
 
@@ -1960,7 +1992,7 @@ export function activate(api) {
       if (registeredPanels.has(id)) return;
       api.registerPanel({
         id: panelId(id),
-        title: `Watermark ${id}`,
+        title: tr("Watermark {id}", { id }),
         component: function WatermarkInstance() { return ce(InstancePanel, { instanceId: id }); },
         modules: ["develop"],
         defaultDock: { module: "develop", direction: "right", order: 210 + index },
@@ -2135,6 +2167,18 @@ export function activate(api) {
   });
 
   // Safelight 3.2.11+ draws the panel effect dot from ownsBag / dormantWhen (#371).
+  const i18n = i18nApi();
+  if (i18n && typeof i18n.onChange === "function") {
+    i18n.onChange(() => {
+      shownPanels = null;
+      for (const id of [...registeredPanels]) {
+        try { if (typeof api.unregisterPanel === "function") api.unregisterPanel(panelId(id)); } catch {}
+        registeredPanels.delete(id);
+      }
+      syncInstancePanels();
+    });
+  }
+
   api.registerPanel({
     id: "safelight-watermark.panel",
     title: "Watermark",

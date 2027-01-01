@@ -65,6 +65,10 @@ The Library Export panel has no Watermark section. Export still burns in the mar
 
 ## Changelog
 
+### 1.4.0
+
+- The panel follows the Safelight language in French and German. English stays the source language, and older Safelight keeps showing English.
+
 ### 1.3.4
 
 - Drops the custom green panel-header dots (main and extra watermarks). Safelight 3.2.11+ marks the panel from `ownsBag` (#371).

@@ -1,11 +1,14 @@
 {
   "id": "safelight-watermark",
   "name": "Watermark",
-  "version": "1.3.4",
+  "version": "1.4.0",
   "description": "Text or PNG watermark stored on the photo. Develop edits it on the open photo. Library applies watermark 1 to the selected photos.",
   "author": "OPGERUIMD97",
   "main": "dist/index.js",
   "license": "MIT",
   "repository": "OPGERUIMD97/safelight-watermark",
-  "minAppVersion": "3.2.6"
+  "minAppVersion": "3.2.6",
+  "languages": {
+    "available": ["fr", "de"]
+  }
 }
